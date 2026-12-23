@@ -886,7 +886,7 @@ function threadCard(t) {
     h('div', { class: 'thread-head' },
       h('button', { class: 'link', text: whereLabel(t), title: 'Go to paragraph' }),
       awaiting ? h('span', { class: 'badge await', text: 'Awaiting agent' }) : null,
-      replied ? h('span', { class: 'badge replied', text: 'Agent replied' }) : null,
+      replied ? h('span', { class: 'badge replied', text: t.message_count === 1 ? 'From agent' : 'Agent replied' }) : null,
       t.status === 'resolved' ? h('span', { class: 'badge res', text: 'Resolved' }) : null,
       t.status === 'outdated' ? h('span', { class: 'badge lost', text: 'Outdated' }) : null,
       quote), msgs, foot);

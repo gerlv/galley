@@ -15,7 +15,8 @@ const BLOCK_PREVIEW: usize = 80;
 
 const INSTRUCTIONS: &str = "When asked to check Galley reviews, use list_threads with status awaiting_agent. \
 Use get_thread with the thread_id to read the discussion and current text. \
-Edit the file if the user requests a change, answer using reply, and resolve fully handled threads.";
+Edit the file if the user requests a change, answer using reply, and resolve fully handled threads. \
+Use add_comment to start a new thread for the user.";
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -225,6 +226,17 @@ fn tool_defs() -> &'static [Value] {
                 }, "required": ["thread_id", "body"]}
             }),
             json!({
+                "name": "add_comment",
+                "description": "Start a new review thread on a paragraph or range of paragraphs, as the agent, with a question or note for the user. Block indices are the ones shown by get_file. Do not use it to answer an existing thread; use reply for that.",
+                "inputSchema": {"type": "object", "properties": {
+                    "path": {"type": "string", "description": "Workspace-relative path"},
+                    "start_block": {"type": "integer", "description": "First block index (0-based)"},
+                    "end_block": {"type": "integer", "description": "Last block index, inclusive; defaults to start_block"},
+                    "body": {"type": "string", "description": "Comment text (markdown)"},
+                    "seq": {"type": "integer", "description": "Revision the block indices refer to; defaults to the latest"}
+                }, "required": ["path", "start_block", "body"]}
+            }),
+            json!({
                 "name": "resolve",
                 "description": "Mark a thread resolved once the comment has been addressed.",
                 "inputSchema": {"type": "object", "properties": {
@@ -262,6 +274,14 @@ fn arg_i64(args: &Value, key: &str) -> Result<i64> {
     .ok_or_else(|| anyhow!("missing or invalid integer argument `{key}`"))
 }
 
+fn arg_opt_i64(args: &Value, key: &str) -> Result<Option<i64>> {
+    if args[key].is_null() {
+        Ok(None)
+    } else {
+        arg_i64(args, key).map(Some)
+    }
+}
+
 fn arg_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
     args[key]
         .as_str()
@@ -293,6 +313,43 @@ async fn call_tool(daemon: &Daemon, name: &str, args: &Value) -> Result<String> 
                 )
                 .await?;
             Ok(format!("Replied to thread #{id} (message {}).", v["id"]))
+        }
+        "add_comment" => {
+            let path = arg_str(args, "path")?;
+            let body = arg_str(args, "body")?;
+            let start = arg_i64(args, "start_block")?;
+            let end = arg_opt_i64(args, "end_block")?.unwrap_or(start);
+            if start < 0 || end < start {
+                return Err(anyhow!(
+                    "invalid block range {start}-{end}: need 0 <= start_block <= end_block"
+                ));
+            }
+            let seq = match arg_opt_i64(args, "seq")? {
+                Some(seq) => seq,
+                None => {
+                    let file: Value = daemon.get("/api/file", &[("path", path)]).await?;
+                    file["seq"]
+                        .as_i64()
+                        .context("daemon response has no revision number")?
+                }
+            };
+            let v = daemon
+                .post(
+                    "/api/threads",
+                    json!({
+                        "path": path,
+                        "seq": seq,
+                        "start_block": start,
+                        "end_block": end,
+                        "body": body,
+                        "author": daemon.cfg.author(),
+                    }),
+                )
+                .await?;
+            Ok(format!(
+                "Created thread #{} on {path} blocks {start}-{end}.",
+                v["id"]
+            ))
         }
         "resolve" => {
             let id = arg_i64(args, "thread_id")?;
@@ -522,6 +579,7 @@ mod tests {
                 "list_threads",
                 "get_thread",
                 "reply",
+                "add_comment",
                 "resolve",
                 "get_file",
                 "diff"
@@ -531,6 +589,22 @@ mod tests {
         assert_eq!(by_id(&out, 3)["error"]["code"], -32601);
         assert!(out.iter().any(|m| m["error"]["code"] == -32700));
         assert_eq!(out.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn add_comment_rejects_reversed_range_before_calling_daemon() {
+        let out = drive(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"add_comment\",\"arguments\":{\"path\":\"a.md\",\"start_block\":2,\"end_block\":1,\"body\":\"x\"}}}\n",
+        )
+        .await;
+        let r = &by_id(&out, 1)["result"];
+        assert_eq!(r["isError"], true);
+        assert!(
+            r["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("invalid block range 2-1")
+        );
     }
 
     #[tokio::test]

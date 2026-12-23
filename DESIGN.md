@@ -98,10 +98,11 @@ a refresh of the file list and current threads. Reconnects and fallback polling 
 
 ## Agent integration
 
-Both clients share one stdio server and six tools. `list_threads(status="awaiting_agent")`
+Both clients share one stdio server and seven tools. `list_threads(status="awaiting_agent")`
 returns open threads whose last message is from the user. `get_thread(thread_id)` supplies
 the discussion and current text. `get_file` and `diff` read revisions. The client edits files
-with its own tools, then calls `reply` and, when appropriate, `resolve`.
+with its own tools, then calls `reply` and, when appropriate, `resolve`. `add_comment` starts a new thread as the
+agent. Such a thread is not awaiting the agent until the user replies.
 
 Channel push is opt-in through `--channels` and works only with the Claude client. Such a
 bridge advertises `experimental["claude/channel"]`. After initialization it

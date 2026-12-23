@@ -145,7 +145,48 @@ async fn pushes_channel_notifications_and_serves_tools() {
     let detail: Value = serde_json::from_str(&detail).unwrap();
     assert_eq!(detail["messages"][1]["author"], "agent:claude");
     assert_eq!(detail["thread"]["status"], "resolved");
+    let id = add_comment(&mut session, "agent:claude").await;
+    reqwest::Client::new()
+        .post(format!("{}/api/threads/{id}/messages", session.base))
+        .json(&json!({"author":"user","body":"which part?"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let live = session.read().await;
+    assert_eq!(live["params"]["meta"]["thread_id"], id.to_string());
+    let body = live["params"]["content"].as_str().unwrap();
+    assert!(body.starts_with(&format!("Reply in thread #{id}")));
+    assert!(body.ends_with("which part?"));
     session.close().await;
+}
+
+async fn add_comment(session: &mut Session, author: &str) -> i64 {
+    let created = session
+        .call(
+            "add_comment",
+            json!({"path":PATH,"start_block":0,"body":"is this right?"}),
+        )
+        .await;
+    let id: i64 = created
+        .strip_prefix("Created thread #")
+        .and_then(|s| s.split_once(' '))
+        .unwrap()
+        .0
+        .parse()
+        .unwrap();
+    assert!(created.ends_with("blocks 0-0."));
+    let detail = session.call("get_thread", json!({"thread_id":id})).await;
+    let detail: Value = serde_json::from_str(&detail).unwrap();
+    assert_eq!(detail["messages"][0]["author"], author);
+    assert_eq!(detail["thread"]["anchor"]["seq"], 2);
+    let waiting = session
+        .call("list_threads", json!({"status":"awaiting_agent"}))
+        .await;
+    let waiting: Value = serde_json::from_str(&waiting).unwrap();
+    assert!(waiting.as_array().unwrap().iter().all(|t| t["id"] != id));
+    id
 }
 
 #[tokio::test]
@@ -186,6 +227,7 @@ async fn pulls_reviews(args: &[&str], author: &str) {
     let detail: Value = serde_json::from_str(&detail).unwrap();
     assert_eq!(detail["messages"][1]["author"], author);
     assert_eq!(detail["thread"]["status"], "resolved");
+    add_comment(&mut session, author).await;
     session.close().await;
 }
 

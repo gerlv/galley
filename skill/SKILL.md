@@ -36,6 +36,15 @@ paragraphs they belong to.
 4. Call `resolve` only when the comment is fully handled and needs no answer from the user. Leave questions
    and discussions open.
 
+## Starting a thread
+
+Use `add_comment` to flag a problem or ask the user about a paragraph nobody has commented on. Get the block
+indices from `get_file`.
+
+- If the user asked you to fix something and you can, just fix it. Don't open a thread for it.
+- Call `list_threads` with the file's `path` first and don't duplicate an existing thread.
+- To answer an existing thread, use `reply`.
+
 ## Rules
 
 - Keep edits small and local. Rewriting or reordering paragraphs nobody commented on makes other threads

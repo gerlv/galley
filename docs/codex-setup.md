@@ -40,7 +40,8 @@ for the same directory. The bridge reads `.galley/daemon.json` on each call.
 
 Codex calls `list_threads(status="awaiting_agent")`, then `get_thread(thread_id)`.
 It can inspect revisions with `get_file` and `diff`, edit Markdown with its own tools,
-post a `reply`, and `resolve` completed threads. Replies appear as `agent:codex` by
+post a `reply`, and `resolve` completed threads. It can also start a new thread on a
+paragraph with `add_comment`. Its messages appear as `agent:codex` by
 default. Set `GALLEY_AGENT_NAME` in the MCP server environment to change the name.
 
 You can also run [Claude Code](claude-setup.md) in the same workspace. Both clients
