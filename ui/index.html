@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galley</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/tokens.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true">
+        <path d="M2 5c4 0 8 1 11 4v16c-3-3-7-4-11-4zM15 9c3-3 7-4 11-4v16c-4 0-8 1-11 4z"/>
+        <path d="M6 1c4 .5 7 2 9 5l-2 1C11 5 9 4 6 3z"/>
+      </svg>Galley
+      <button id="hide-sidebar" data-icon="panel" title="Hide sidebar (f)" aria-label="Hide sidebar"></button>
+    </div>
+    <section id="files">
+      <button id="find" data-icon="search" title="Find a file (/)">Find a file<kbd>/</kbd></button>
+      <input type="search" placeholder="Find a file…" aria-label="Filter files" id="file-search" hidden>
+      <div class="section-head"><h2>Files</h2></div>
+      <nav id="tree" aria-label="Workspace files"></nav>
+    </section>
+    <section id="contents" hidden>
+      <div class="section-head"><h2>On this page</h2></div>
+      <nav id="outline" aria-label="Document sections"></nav>
+    </section>
+    <button id="help" data-icon="keyboard">Keyboard shortcuts <kbd>?</kbd></button>
+  </aside>
+  <button id="shade" aria-label="Close sidebar" tabindex="-1"></button>
+  <header id="topbar">
+    <button id="show-sidebar" data-icon="panel" title="Show sidebar (f)" aria-label="Show sidebar"></button>
+    <div id="filepath"><span id="folder"></span><strong id="filename"></strong></div>
+    <details id="history">
+      <summary title="Revision history" aria-label="Revision history" data-icon="history"><span id="rev-label"></span><i data-icon="down"></i></summary>
+      <div class="menu">
+        <strong id="rev-info"></strong>
+        <div class="timeline">
+          <button id="rev-prev" data-icon="left" aria-label="Previous revision" title="Previous revision ([)"></button>
+          <input id="rev-slider" aria-label="Revision" type="range" min="1" max="1" value="1" step="1">
+          <button id="rev-next" data-icon="right" aria-label="Next revision" title="Next revision (])"></button>
+        </div>
+        <div id="docbar"></div>
+      </div>
+    </details>
+    <div class="actions">
+      <details id="reading">
+        <summary title="Reading settings" aria-label="Reading settings">Aa</summary>
+        <div class="menu">
+          <div class="setting">Text size <button id="smaller" aria-label="Smaller text">−</button><span id="size"></span><button id="larger" aria-label="Larger text">+</button></div>
+          <div class="setting">Typeface <select id="face" aria-label="Typeface"><option value="serif">Serif</option><option value="sans">Sans serif</option></select></div>
+        </div>
+      </details>
+      <button id="focus" data-icon="expand" title="Focus mode (Z)" aria-label="Focus mode"><span>Focus</span></button>
+      <button id="comments" data-icon="comment" title="Comments" aria-label="Comments" aria-controls="threads-panel" aria-expanded="false"><span>Comments</span><b id="count" hidden></b></button>
+    </div>
+  </header>
+  <main id="center">
+    <button id="exit-focus" data-icon="shrink" title="Exit focus mode (Esc)">Exit focus</button>
+    <button id="latest" data-icon="history" hidden></button>
+    <div id="doc" tabindex="0" aria-label="Document"></div>
+    <footer id="status">
+      <progress id="progress" aria-label="Reading progress" value="0" max="100"></progress>
+      <div id="changes" hidden>
+        <span id="change-count"></span>
+        <span id="change-base"></span>
+        <button id="prev-change" data-icon="up" aria-label="Previous change" title="Previous change (p)"></button>
+        <button id="next-change" data-icon="down" aria-label="Next change" title="Next change (n)"></button>
+      </div>
+      <span id="percent">0%</span>
+      <button id="view-diff" data-icon="diff" title="Toggle source diff (d)" aria-label="Source diff" aria-pressed="false"><span>Diff</span></button>
+      <button id="mark-reviewed" class="primary" data-icon="check" title="Mark reviewed (r)"><span>Mark reviewed</span></button>
+    </footer>
+  </main>
+  <aside id="threads-panel" aria-label="Comments" hidden>
+    <div id="threads-head">
+      <h2>Comments</h2>
+      <select id="filters" aria-label="Filter comments">
+        <option value="open">Open</option><option value="replied">Agent replied</option>
+        <option value="awaiting">Awaiting agent</option><option value="resolved">Resolved</option>
+        <option value="outdated">Outdated</option><option value="all">All</option>
+      </select>
+      <button id="close-comments" data-icon="close" aria-label="Close comments" title="Close comments"></button>
+    </div>
+    <div id="composer-slot"></div>
+    <div id="threads"></div>
+  </aside>
+</div>
+<dialog id="shortcuts" aria-labelledby="shortcut-title">
+  <form method="dialog"><h2 id="shortcut-title">Keyboard shortcuts</h2><button data-icon="close" aria-label="Close shortcuts"></button></form>
+  <dl>
+    <dt>Show or hide sidebar</dt><dd>F</dd>
+    <dt>Toggle focus mode</dt><dd>Z</dd>
+    <dt>Find a file</dt><dd>/</dd>
+    <dt>Next or previous paragraph</dt><dd>J / K</dd>
+    <dt>Next or previous change</dt><dd>N / P</dd>
+    <dt>Comment on paragraph</dt><dd>C</dd>
+    <dt>Extend selection</dt><dd>Shift + click</dd>
+    <dt>Send comment</dt><dd>⌘ / Ctrl + Enter</dd>
+    <dt>Previous or next revision</dt><dd>[ / ]</dd>
+    <dt>Toggle source diff</dt><dd>D</dd>
+    <dt>Mark reviewed</dt><dd>R</dd>
+    <dt>Dismiss</dt><dd>Esc</dd>
+  </dl>
+</dialog>
+<div id="popover" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
