@@ -1,5 +1,6 @@
 use crate::types::Block;
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
+use std::{borrow::Cow, sync::LazyLock};
 
 fn options() -> Options {
     Options::ENABLE_TABLES
@@ -88,10 +89,73 @@ fn push(blocks: &mut Vec<Block>, content: &str, kind: &str, start: usize, end: u
     });
 }
 
+static DOCUMENT_SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
+    let mut builder = sanitizer();
+    builder.attribute_filter(|element, attribute, value| {
+        let value = filter_attribute(element, attribute, value)?;
+        // Keeps document ids from shadowing the ids the UI looks up.
+        Some(match (attribute, value.strip_prefix('#')) {
+            ("id" | "name", _) => format!("doc-{value}").into(),
+            ("href", Some(target)) if !target.is_empty() => format!("#doc-{target}").into(),
+            _ => value,
+        })
+    });
+    builder
+});
+
+static COMMENT_SANITIZER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
+    let mut builder = sanitizer();
+    builder.attribute_filter(|element, attribute, value| match attribute {
+        "id" | "name" if !value.starts_with("comment-fn-") => None,
+        _ => filter_attribute(element, attribute, value),
+    });
+    builder
+});
+
+fn sanitizer() -> ammonia::Builder<'static> {
+    let mut builder = ammonia::Builder::default();
+    builder
+        .url_schemes(["http", "https", "mailto"].into())
+        .add_generic_attributes(["id"])
+        .add_tags(["input", "tfoot"])
+        .add_tag_attributes("input", ["checked"])
+        .set_tag_attribute_value("input", "type", "checkbox")
+        .set_tag_attribute_value("input", "disabled", "")
+        .add_tag_attributes("a", ["name"])
+        .add_tag_attributes("details", ["open"])
+        .add_tag_attributes("code", ["class"])
+        .add_tag_attributes("sup", ["class"])
+        .add_tag_attributes("div", ["class"])
+        .add_tag_attributes("th", ["style"])
+        .add_tag_attributes("td", ["style"]);
+    for tag in ["div", "p", "h1", "h2", "h3", "h4", "h5", "h6"] {
+        builder.add_tag_attributes(tag, ["align"]);
+    }
+    builder
+}
+
+fn filter_attribute<'a>(element: &str, attribute: &str, value: &'a str) -> Option<Cow<'a, str>> {
+    let keep = match attribute {
+        "class" if element == "code" => {
+            value.starts_with("language-") && !value.contains(char::is_whitespace)
+        }
+        "class" => matches!(
+            value,
+            "footnote-reference" | "footnote-definition" | "footnote-definition-label"
+        ),
+        "style" => matches!(
+            value,
+            "text-align: left" | "text-align: center" | "text-align: right"
+        ),
+        _ => true,
+    };
+    keep.then(|| value.into())
+}
+
 pub fn render(text: &str) -> String {
     let mut out = String::new();
     pulldown_cmark::html::push_html(&mut out, Parser::new_ext(text, options()));
-    out
+    DOCUMENT_SANITIZER.clean(&out).to_string()
 }
 
 pub fn render_comment(text: &str) -> String {
@@ -132,7 +196,7 @@ pub fn render_comment(text: &str) -> String {
     });
     let mut out = String::new();
     pulldown_cmark::html::push_html(&mut out, events);
-    out
+    COMMENT_SANITIZER.clean(&out).to_string()
 }
 
 fn safe_url(url: CowStr) -> CowStr {
@@ -296,10 +360,111 @@ mod tests {
     }
 
     #[test]
+    fn render_strips_active_content() {
+        for body in [
+            "<script>alert(1)</script>",
+            "hi <script>alert(1)</script> there",
+            "<style>body { display: none }</style>",
+            "<iframe src=\"http://a.test\"></iframe>",
+            "<object data=x></object><embed src=x>",
+            "<form action=x><button formaction=x>go</button></form>",
+            "<svg onload=alert(1)><script>alert(1)</script></svg>",
+            "<img src=a.png onerror=alert(1)>",
+            "<div onClick=\"alert(1)\">x</div>",
+            "<p style=\"position:fixed\">x</p>",
+            "<table><tr><td style=\"position:fixed;inset:0\">x</td></tr></table>",
+            "[x](javascript:alert(1))",
+            "[x](JaVaScRiPt:alert(1))",
+            "<a href=\"javascript:alert(1)\">x</a>",
+            "<a href=\" JAVA&#9;SCRIPT:alert(1)\">x</a>",
+            "<a href=\"vbscript:x\">x</a>",
+            "![x](data:image/png;base64,AA)",
+            "<span class=\"pin\">x</span><div class=\"popover\">y</div>",
+        ] {
+            let html = render(body).to_ascii_lowercase();
+            for bad in [
+                "<script",
+                "<style",
+                "<iframe",
+                "<object",
+                "<embed",
+                "<form",
+                "<button",
+                "<svg",
+                "onerror",
+                "onclick",
+                "onload",
+                "alert(1)\"",
+                "style=",
+                "script:",
+                "data:",
+                "class=",
+            ] {
+                assert!(!html.contains(bad), "{body:?} -> {html}");
+            }
+        }
+    }
+
+    #[test]
+    fn render_keeps_safe_html() {
+        let html =
+            render("<details open><summary>s</summary><kbd>k</kbd><sub>2</sub><br></details>");
+        for tag in ["<details open", "<summary>", "<kbd>", "<sub>", "<br>"] {
+            assert!(html.contains(tag), "{html}");
+        }
+        let html = render("<img src=\"a.png\" width=\"100\">");
+        assert!(html.contains("src=\"a.png\"") && html.contains("width=\"100\""));
+        assert!(render("```rust\nlet a;\n```").contains("<code class=\"language-rust\">"));
+        assert!(render("[x](docs/a.md)").contains("href=\"docs/a.md\""));
+        assert!(render("[x](mailto:a@a.test)").contains("href=\"mailto:a@a.test\""));
+    }
+
+    #[test]
+    fn render_keeps_table_alignment() {
+        let html = render("| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |");
+        for side in ["left", "center", "right"] {
+            assert!(
+                html.contains(&format!("style=\"text-align: {side}\"")),
+                "{html}"
+            );
+        }
+    }
+
+    #[test]
+    fn render_task_lists_are_inert_checkboxes() {
+        let html = render("- [x] a");
+        for attr in ["type=\"checkbox\"", "disabled=\"\"", "checked=\"\""] {
+            assert!(html.contains(attr), "{html}");
+        }
+        let html = render("<input type=\"password\" autofocus>");
+        assert!(
+            html.contains("type=\"checkbox\"") && html.contains("disabled"),
+            "{html}"
+        );
+        assert!(
+            !html.contains("password") && !html.contains("autofocus"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn render_namespaces_ids_and_anchors() {
+        let html = render("a[^toast]\n\n[^toast]: b");
+        assert!(html.contains("class=\"footnote-reference\""), "{html}");
+        assert!(html.contains("class=\"footnote-definition\""), "{html}");
+        assert!(html.contains("href=\"#doc-toast\""), "{html}");
+        assert!(html.contains("id=\"doc-toast\""), "{html}");
+        let html = render("<h2 id=\"panel\">P</h2>\n<a name=\"n\"></a>\n\n[x](#panel)");
+        for attr in ["id=\"doc-panel\"", "name=\"doc-n\"", "href=\"#doc-panel\""] {
+            assert!(html.contains(attr), "{html}");
+        }
+    }
+
+    #[test]
     fn comment_renders_markdown() {
         assert_eq!(render_comment("**b**"), "<p><strong>b</strong></p>\n");
         assert!(render_comment("```\nlet a;\n```").contains("<pre><code>let a;"));
-        assert!(render_comment("one\ntwo").contains("<br />"));
+        assert!(render_comment("one\ntwo").contains("<br>"));
     }
 
     #[test]
