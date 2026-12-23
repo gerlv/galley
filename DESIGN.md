@@ -15,8 +15,8 @@ so you see what changed instead of rereading the whole document.
 
 ```
 galley serve [DIR]                    watch files and serve the HTTP API and WebSocket UI
-galley init [DIR] [--client CLIENT]   install a skill and configure the local MCP server
-galley mcp [--dir DIR] [--client CLIENT]   serve tools over stdio (launched by the client)
+galley init [DIR] [--client CLIENT] [--channels]   install a skill and configure the local MCP server
+galley mcp [--dir DIR] [--client CLIENT] [--channels]   serve tools over stdio (launched by the client)
 ```
 
 The daemon owns review state. The UI and MCP bridge use the same [HTTP API](API.md).
@@ -103,11 +103,13 @@ returns open threads whose last message is from the user. `get_thread(thread_id)
 the discussion and current text. `get_file` and `diff` read revisions. The client edits files
 with its own tools, then calls `reply` and, when appropriate, `resolve`.
 
-Only the Claude bridge advertises `experimental["claude/channel"]`. After initialization it
+Channel push is opt-in through `--channels` and works only with the Claude client. Such a
+bridge advertises `experimental["claude/channel"]`. After initialization it
 subscribes to the WebSocket, replays the latest unanswered message in each pending thread,
 and forwards live user messages as `notifications/claude/channel`. It deduplicates message
 IDs across reconnects within that process. The notification includes the original quote,
 body, thread ID, path, block range and revision. See the [Channels reference](https://code.claude.com/docs/en/channels-reference).
-The bridge retains the legacy protocol fallback for Claude requests at or above `2026-07-28`.
+It keeps the legacy protocol fallback for requests at or above `2026-07-28`.
 
-Codex checks on request. Its bridge advertises only tools and opens no event subscription.
+Otherwise Claude Code and Codex check on request. The bridge advertises only tools and opens
+no event subscription.

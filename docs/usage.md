@@ -56,6 +56,7 @@ Installs the Galley skill and registers the MCP server for the workspace. Existi
 | Option | Default | |
 | --- | --- | --- |
 | `--client <CLIENT>` | `claude` | `claude` or `codex` |
+| `--channels` | | Register Claude Code [channel push](claude-setup.md#push-with-channels). Not for Codex. |
 | `--user` | | Install only the skill, for all workspaces |
 | `--force` | | Replace an installed skill that differs from the bundled one |
 
@@ -63,12 +64,12 @@ The generated config contains absolute paths to the workspace and the `galley` b
 
 ### `galley mcp`
 
-The MCP server, on stdio. Your agent starts it, so you don't normally run it by hand. It takes `--dir` and `--client`, and reads two environment variables:
+The MCP server, on stdio. Your agent starts it, so you don't normally run it by hand. It takes `--dir`, `--client` and `--channels`, and reads two environment variables:
 
 | Variable | |
 | --- | --- |
 | `GALLEY_AGENT_NAME` | Name shown on the agent's replies. Defaults to the client name. |
-| `GALLEY_NO_BACKLOG` | If set, unanswered comments are not pushed again when Claude Code connects. |
+| `GALLEY_NO_BACKLOG` | Only with `--channels`. If set, unanswered comments are not pushed again when Claude Code connects. |
 
 ## Which files are watched
 

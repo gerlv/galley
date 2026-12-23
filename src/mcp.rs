@@ -52,14 +52,14 @@ impl Config {
 }
 
 pub async fn run(dir: PathBuf) -> Result<()> {
-    run_for(dir, Client::Claude).await
+    run_for(dir, Client::Claude, false).await
 }
 
-pub async fn run_for(dir: PathBuf, client: Client) -> Result<()> {
+pub async fn run_for(dir: PathBuf, client: Client, channels: bool) -> Result<()> {
     let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
     serve_for(
         Config::for_client(dir, client),
-        client,
+        channels && client == Client::Claude,
         BufReader::new(tokio::io::stdin()),
         tokio::io::stdout(),
     )
@@ -71,7 +71,7 @@ pub async fn serve(
     reader: impl AsyncBufRead + Unpin,
     writer: impl AsyncWrite + Unpin,
 ) -> Result<()> {
-    serve_for(cfg, Client::Claude, reader, writer).await
+    serve_for(cfg, false, reader, writer).await
 }
 
 struct Daemon {
@@ -81,7 +81,7 @@ struct Daemon {
 
 async fn serve_for(
     cfg: Config,
-    client: Client,
+    channels: bool,
     reader: impl AsyncBufRead + Unpin,
     mut writer: impl AsyncWrite + Unpin,
 ) -> Result<()> {
@@ -119,10 +119,7 @@ async fn serve_for(
                 continue;
             }
             let Some(id) = msg.get("id").cloned() else {
-                if client == Client::Claude
-                    && msg["method"] == "notifications/initialized"
-                    && listener.is_empty()
-                {
+                if channels && msg["method"] == "notifications/initialized" && listener.is_empty() {
                     listener.spawn(channel::listen(daemon.clone(), tx.clone()));
                 }
                 continue;
@@ -130,7 +127,7 @@ async fn serve_for(
             let daemon = daemon.clone();
             let tx = tx.clone();
             tokio::spawn(async move {
-                send(&tx, &handle_request(&daemon, client, id, msg).await);
+                send(&tx, &handle_request(&daemon, channels, id, msg).await);
             });
         }
         // Dropping the channel listener on EOF lets output drain outstanding replies.
@@ -148,7 +145,7 @@ fn error_response(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
-async fn handle_request(daemon: &Daemon, client: Client, id: Value, msg: Value) -> Value {
+async fn handle_request(daemon: &Daemon, channels: bool, id: Value, msg: Value) -> Value {
     let method = msg["method"].as_str().unwrap_or("");
     let params = &msg["params"];
     match method {
@@ -159,16 +156,12 @@ async fn handle_request(daemon: &Daemon, client: Client, id: Value, msg: Value) 
                 .unwrap_or(LEGACY_PROTOCOL);
             let mut capabilities = json!({"tools": {}});
             let mut instructions = INSTRUCTIONS.to_owned();
-            let version = match client {
-                Client::Claude => {
-                    capabilities["experimental"] = json!({"claude/channel": {}});
-                    instructions.push_str(channel::INSTRUCTIONS);
-                    channel::version(requested)
-                }
-                Client::Codex => match requested {
-                    "2024-11-05" | "2025-03-26" | LEGACY_PROTOCOL | "2025-11-25" => requested,
-                    _ => "2025-11-25",
-                },
+            let version = if channels {
+                capabilities["experimental"] = json!({"claude/channel": {}});
+                instructions.push_str(channel::INSTRUCTIONS);
+                channel::version(requested)
+            } else {
+                negotiate_version(requested)
             };
             json!({"jsonrpc": "2.0", "id": id, "result": {
                 "protocolVersion": version,
@@ -194,6 +187,13 @@ async fn handle_request(daemon: &Daemon, client: Client, id: Value, msg: Value) 
             }})
         }
         other => error_response(id, -32601, &format!("method not found: {other}")),
+    }
+}
+
+fn negotiate_version(requested: &str) -> &str {
+    match requested {
+        "2024-11-05" | "2025-03-26" | LEGACY_PROTOCOL | "2025-11-25" => requested,
+        _ => "2025-11-25",
     }
 }
 
@@ -442,6 +442,10 @@ mod tests {
     use tokio::io::{AsyncReadExt, duplex};
 
     async fn drive(input: &str) -> Vec<Value> {
+        drive_with(false, input).await
+    }
+
+    async fn drive_with(channels: bool, input: &str) -> Vec<Value> {
         let cfg = Config {
             dir: std::env::temp_dir().join("galley-mcp-unit-nonexistent"),
             agent_name: "claude".into(),
@@ -452,7 +456,9 @@ mod tests {
         let (out_w, mut out_r) = duplex(1 << 16);
         w.write_all(input.as_bytes()).await.unwrap();
         drop(w);
-        serve(cfg, BufReader::new(r), out_w).await.unwrap();
+        serve_for(cfg, channels, BufReader::new(r), out_w)
+            .await
+            .unwrap();
         let mut s = String::new();
         out_r.read_to_string(&mut s).await.unwrap();
         s.lines()
@@ -466,7 +472,8 @@ mod tests {
 
     #[tokio::test]
     async fn initialize_pins_legacy_protocol_and_channel_capability() {
-        let out = drive(
+        let out = drive_with(
+            true,
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2026-07-28\"}}\n\
              {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}\n",
         )
@@ -476,6 +483,20 @@ mod tests {
         assert!(a["capabilities"]["experimental"]["claude/channel"].is_object());
         assert!(a["capabilities"]["tools"].is_object());
         assert!(a["instructions"].as_str().unwrap().contains("thread_id"));
+        assert_eq!(by_id(&out, 2)["result"]["protocolVersion"], "2025-03-26");
+    }
+
+    #[tokio::test]
+    async fn initialize_without_channels_only_advertises_tools() {
+        let out = drive(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2026-07-28\"}}\n\
+             {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}\n",
+        )
+        .await;
+        let a = &by_id(&out, 1)["result"];
+        assert_eq!(a["protocolVersion"], "2025-11-25");
+        assert_eq!(a["capabilities"], json!({"tools": {}}));
+        assert!(!a["instructions"].as_str().unwrap().contains("channel"));
         assert_eq!(by_id(&out, 2)["result"]["protocolVersion"], "2025-03-26");
     }
 

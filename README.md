@@ -34,13 +34,16 @@ galley serve
 
 Open http://127.0.0.1:4711, click a paragraph and write a comment.
 
-`galley init` sets up Claude Code. Start it in the same directory with channels enabled, and comments are pushed to the session as you post them:
+`galley init` sets up Claude Code. Start `claude` in the same directory and ask it to check Galley for unanswered comments.
+
+For Codex, run `galley init --client codex` and ask it the same.
+
+Claude Code can also have comments pushed to the session as you post them. This is optional and your organization must allow channels:
 
 ```sh
+galley init --channels
 claude --dangerously-load-development-channels server:galley
 ```
-
-For Codex, run `galley init --client codex` and ask it to check Galley for unanswered comments.
 
 You can also skip `init` and use Galley on its own to read through changes.
 

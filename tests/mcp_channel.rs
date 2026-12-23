@@ -107,7 +107,7 @@ impl Session {
 
 #[tokio::test]
 async fn pushes_channel_notifications_and_serves_tools() {
-    let (mut session, init) = Session::start(&[]).await;
+    let (mut session, init) = Session::start(&["--channels"]).await;
     assert!(init["capabilities"]["experimental"]["claude/channel"].is_object());
     assert_eq!(init["protocolVersion"], "2025-06-18");
     let backlog = session.read().await;
@@ -150,7 +150,16 @@ async fn pushes_channel_notifications_and_serves_tools() {
 
 #[tokio::test]
 async fn codex_pulls_reviews_without_channel_notifications() {
-    let (mut session, init) = Session::start(&["--client", "codex"]).await;
+    pulls_reviews(&["--client", "codex"], "agent:codex").await;
+}
+
+#[tokio::test]
+async fn claude_pulls_reviews_without_channel_notifications_by_default() {
+    pulls_reviews(&[], "agent:claude").await;
+}
+
+async fn pulls_reviews(args: &[&str], author: &str) {
+    let (mut session, init) = Session::start(args).await;
     assert_eq!(init["capabilities"], json!({"tools":{}}));
     assert_eq!(init["protocolVersion"], "2025-11-25");
     assert!(!init["instructions"].as_str().unwrap().contains("channel"));
@@ -175,9 +184,25 @@ async fn codex_pulls_reviews_without_channel_notifications() {
     session.call("resolve", thread.clone()).await;
     let detail = session.call("get_thread", thread).await;
     let detail: Value = serde_json::from_str(&detail).unwrap();
-    assert_eq!(detail["messages"][1]["author"], "agent:codex");
+    assert_eq!(detail["messages"][1]["author"], author);
     assert_eq!(detail["thread"]["status"], "resolved");
     session.close().await;
+}
+
+#[test]
+fn channels_are_rejected_for_codex() {
+    for command in ["mcp", "init"] {
+        let workspace = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_galley"))
+            .args([command, "--client", "codex", "--channels"])
+            .current_dir(workspace.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--client claude"));
+        assert!(!workspace.path().join(".codex").exists());
+    }
 }
 
 #[test]

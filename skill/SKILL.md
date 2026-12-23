@@ -1,6 +1,6 @@
 ---
 name: galley
-description: Answer review comments on Markdown files left in Galley, a local review tool. Use when asked to check, address, or answer Galley review comments, when a Galley channel message arrives in Claude Code, or when the Galley MCP tools are mentioned.
+description: Answer review comments on Markdown files left in Galley, a local review tool. Use when asked to check, address, or answer Galley review comments, when a Galley channel message arrives, or when the Galley MCP tools are mentioned.
 ---
 <!-- galley-skill-version: {{VERSION}} -->
 
@@ -13,11 +13,12 @@ paragraphs they belong to.
 
 ## Where comments come from
 
-- **Claude Code with Channels** delivers each new user message as
+- **Claude Code and Codex** check on request. Call `list_threads` with
+  `status: "awaiting_agent"`. Use each result's `id` as the `thread_id` for subsequent calls.
+- **Channels are optional.** Claude Code set up with `galley init --channels` and started with the
+  channels flag also receives each new user message as
   `<channel source="galley" thread_id="12" path="docs/plan.md" blocks="3-4" seq="7">`.
   The tag holds the quoted paragraphs and the comment.
-- **Codex and Claude Code without Channels** check on request. Call `list_threads` with
-  `status: "awaiting_agent"`. Use each result's `id` as the `thread_id` for subsequent calls.
 
 `path` is relative to the Galley workspace, which is the folder passed to `galley serve`. `blocks` are
 0-based paragraph indices in revision `seq`.
@@ -49,6 +50,6 @@ paragraphs they belong to.
 ## If the tools fail
 
 - **"galley daemon not running":** tell the user to start it with `galley serve <workspace>`.
-- **Galley tools missing** — check the workspace setup. For Codex, use `galley init --client codex`
-  and restart Codex in the trusted project. For Claude Code, use `galley init` and restart with
-  `claude --dangerously-load-development-channels server:galley` to enable push.
+- **Galley tools missing:** check the workspace setup. For Codex, use `galley init --client codex`
+  and restart Codex in the trusted project. For Claude Code, use `galley init` and restart Claude Code.
+  Push through channels is optional and needs `galley init --channels`.

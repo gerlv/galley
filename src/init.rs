@@ -65,7 +65,7 @@ pub fn install_skill(dest: &Path, force: bool) -> Result<SkillOutcome> {
     }
 }
 
-pub fn register_mcp(mcp_json: &Path, exe: &Path, dir: &Path) -> Result<McpOutcome> {
+pub fn register_mcp(mcp_json: &Path, exe: &Path, dir: &Path, channels: bool) -> Result<McpOutcome> {
     let mut root = match std::fs::read_to_string(mcp_json) {
         Ok(text) => serde_json::from_str::<Value>(&text).with_context(|| {
             format!(
@@ -79,7 +79,12 @@ pub fn register_mcp(mcp_json: &Path, exe: &Path, dir: &Path) -> Result<McpOutcom
 
     let exe = exe.to_str().context("executable path is not valid UTF-8")?;
     let dir = dir.to_str().context("workspace path is not valid UTF-8")?;
-    let entry = json!({"command": exe, "args": ["mcp", "--dir", dir]});
+    let mut args = vec!["mcp"];
+    if channels {
+        args.push("--channels");
+    }
+    args.extend(["--dir", dir]);
+    let entry = json!({"command": exe, "args": args});
 
     let Some(root_obj) = root.as_object_mut() else {
         bail!("{} must contain a JSON object", mcp_json.display());
@@ -155,10 +160,10 @@ fn register_codex(config: &Path, exe: &Path, dir: &Path) -> Result<McpOutcome> {
 }
 
 pub fn run(dir: &Path, user: bool, force: bool) -> Result<()> {
-    run_for(dir, user, force, Client::Claude)
+    run_for(dir, user, force, Client::Claude, false)
 }
 
-pub fn run_for(dir: &Path, user: bool, force: bool, client: Client) -> Result<()> {
+pub fn run_for(dir: &Path, user: bool, force: bool, client: Client, channels: bool) -> Result<()> {
     let dir = dir
         .canonicalize()
         .with_context(|| format!("workspace {} does not exist", dir.display()))?;
@@ -188,14 +193,15 @@ pub fn run_for(dir: &Path, user: bool, force: bool, client: Client) -> Result<()
     }
 
     if user {
-        println!("Run `{init}` in each workspace to register the MCP server.");
+        let flag = if channels { " --channels" } else { "" };
+        println!("Run `{init}{flag}` in each workspace to register the MCP server.");
         return Ok(());
     }
 
     let exe = std::env::current_exe()?.canonicalize()?;
     let path = dir.join(config);
     let outcome = match client {
-        Client::Claude => register_mcp(&path, &exe, &dir)?,
+        Client::Claude => register_mcp(&path, &exe, &dir, channels)?,
         Client::Codex => register_codex(&path, &exe, &dir)?,
     };
     match outcome {
@@ -205,8 +211,11 @@ pub fn run_for(dir: &Path, user: bool, force: bool, client: Client) -> Result<()
     }
     println!("Run `galley serve` from {}.", dir.display());
     match client {
-        Client::Claude => println!(
+        Client::Claude if channels => println!(
             "Launch `claude --dangerously-load-development-channels server:galley` there (Team/Enterprise orgs need channels enabled)."
+        ),
+        Client::Claude => println!(
+            "Start Claude Code there and ask it to check Galley for unanswered comments. Claude checks on request."
         ),
         Client::Codex => println!(
             "Start Codex there in a trusted project and ask it to check Galley for unanswered comments. Codex checks on request."
@@ -288,7 +297,7 @@ mod tests {
         let mcp = tmp.path().join(".mcp.json");
         let ws = Path::new("/abs/workspace");
         assert_eq!(
-            register_mcp(&mcp, Path::new(EXE), ws).unwrap(),
+            register_mcp(&mcp, Path::new(EXE), ws, false).unwrap(),
             McpOutcome::Registered
         );
         let v = read_json(&mcp);
@@ -301,6 +310,30 @@ mod tests {
     }
 
     #[test]
+    fn channels_flag_is_added_and_removed_on_rerun() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mcp = tmp.path().join(".mcp.json");
+        let ws = Path::new("/abs/workspace");
+        register_mcp(&mcp, Path::new(EXE), ws, false).unwrap();
+        assert_eq!(
+            register_mcp(&mcp, Path::new(EXE), ws, true).unwrap(),
+            McpOutcome::Updated
+        );
+        assert_eq!(
+            read_json(&mcp)["mcpServers"]["galley"]["args"],
+            json!(["mcp", "--channels", "--dir", "/abs/workspace"])
+        );
+        assert_eq!(
+            register_mcp(&mcp, Path::new(EXE), ws, true).unwrap(),
+            McpOutcome::AlreadyRegistered
+        );
+        assert_eq!(
+            register_mcp(&mcp, Path::new(EXE), ws, false).unwrap(),
+            McpOutcome::Updated
+        );
+    }
+
+    #[test]
     fn preserves_other_servers_and_keys() {
         let tmp = tempfile::tempdir().unwrap();
         let mcp = tmp.path().join(".mcp.json");
@@ -310,7 +343,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            register_mcp(&mcp, Path::new(EXE), tmp.path()).unwrap(),
+            register_mcp(&mcp, Path::new(EXE), tmp.path(), false).unwrap(),
             McpOutcome::Registered
         );
         let v = read_json(&mcp);
@@ -325,7 +358,7 @@ mod tests {
         let mcp = tmp.path().join(".mcp.json");
         let broken = "{\"mcpServers\": {";
         std::fs::write(&mcp, broken).unwrap();
-        assert!(register_mcp(&mcp, Path::new(EXE), tmp.path()).is_err());
+        assert!(register_mcp(&mcp, Path::new(EXE), tmp.path(), false).is_err());
         assert_eq!(std::fs::read_to_string(&mcp).unwrap(), broken);
     }
 
@@ -339,7 +372,7 @@ mod tests {
         );
         std::fs::write(&mcp, &compact).unwrap();
         assert_eq!(
-            register_mcp(&mcp, Path::new(EXE), tmp.path()).unwrap(),
+            register_mcp(&mcp, Path::new(EXE), tmp.path(), false).unwrap(),
             McpOutcome::AlreadyRegistered
         );
         assert_eq!(std::fs::read_to_string(&mcp).unwrap(), compact);
@@ -355,7 +388,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            register_mcp(&mcp, Path::new(EXE), tmp.path()).unwrap(),
+            register_mcp(&mcp, Path::new(EXE), tmp.path(), false).unwrap(),
             McpOutcome::Updated
         );
         assert_eq!(read_json(&mcp)["mcpServers"]["galley"]["command"], EXE);
