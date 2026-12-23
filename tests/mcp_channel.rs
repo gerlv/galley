@@ -144,6 +144,7 @@ async fn pushes_channel_notifications_and_serves_tools() {
     let detail = session.call("get_thread", json!({"thread_id":1})).await;
     let detail: Value = serde_json::from_str(&detail).unwrap();
     assert_eq!(detail["messages"][1]["author"], "agent:claude");
+    assert!(detail["messages"][1].get("html").is_none());
     assert_eq!(detail["thread"]["status"], "resolved");
     let id = add_comment(&mut session, "agent:claude").await;
     reqwest::Client::new()

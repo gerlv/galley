@@ -53,6 +53,8 @@ pub struct Message {
     pub id: i64,
     pub author: String,
     pub body: String,
+    #[serde(default)]
+    pub html: String,
     pub created_at: i64,
 }
 

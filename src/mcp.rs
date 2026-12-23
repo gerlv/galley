@@ -300,7 +300,12 @@ async fn call_tool(daemon: &Daemon, name: &str, args: &Value) -> Result<String> 
         }
         "get_thread" => {
             let id = arg_i64(args, "thread_id")?;
-            let v: Value = daemon.get(&format!("/api/threads/{id}"), ()).await?;
+            let mut v: Value = daemon.get(&format!("/api/threads/{id}"), ()).await?;
+            for message in v["messages"].as_array_mut().into_iter().flatten() {
+                if let Some(fields) = message.as_object_mut() {
+                    fields.remove("html");
+                }
+            }
             Ok(serde_json::to_string_pretty(&v)?)
         }
         "reply" => {

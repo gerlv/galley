@@ -832,6 +832,22 @@ function whereLabel(t) {
   return a === z ? `¶ ${a+1}` : `¶ ${a+1}–${z+1}`;
 }
 
+function messageBody(m) {
+  const el = h('div', { class: 'msg-body', ...(m.html ? { html: m.html } : { text: m.body }) });
+  for (const a of el.querySelectorAll('a:not([href^="#"])')) {
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+  }
+  el.addEventListener('click', (e) => {
+    const a = e.target.closest('a');
+    if (!a) return;
+    e.stopPropagation();
+    // The location hash holds the open file, so in-page links must not overwrite it.
+    if (a.getAttribute('href')?.startsWith('#')) e.preventDefault();
+  });
+  return el;
+}
+
 function threadCard(t) {
   const d = state.details.get(t.id);
   const awaiting = isAwaiting(t);
@@ -859,7 +875,7 @@ function threadCard(t) {
       h('div', { class: 'msg-meta' },
         h('span', { class: 'chip' + (agent ? ' agent' : '') }, icon(agent ? 'agent' : 'person'), name),
         ago(m.created_at)),
-      h('div', { class: 'msg-body', text: m.body }));
+      messageBody(m));
   }));
   if (!d) msgs.append(h('div', { class: 'msg-meta', text: 'Loading...' }));
   const key = `r${t.id}`;

@@ -102,6 +102,10 @@ def render(chunk):
     return f"<p>{html.escape(chunk)}</p>\n"
 
 
+def message(author, body, created_at):
+    return {"id": nid(), "author": author, "body": body, "html": render(body), "created_at": created_at}
+
+
 def kind(chunk):
     if chunk.startswith("#"):
         return "heading"
@@ -178,7 +182,7 @@ def seed():
         _tid[0] += 1
         tid = _tid[0]
         MESSAGES[tid] = [
-            {"id": nid(), "author": a, "body": b, "created_at": NOW - (len(msgs) - i) * 20 * MIN}
+            message(a, b, NOW - (len(msgs) - i) * 20 * MIN)
             for i, (a, b) in enumerate(msgs)
         ]
         THREADS[tid] = {
@@ -300,7 +304,7 @@ class H(BaseHTTPRequestHandler):
             tid = _tid[0]
             path = b["path"]
             latest = len(REVS[path])
-            MESSAGES[tid] = [{"id": nid(), "author": b.get("author", "user"), "body": b["body"], "created_at": int(time.time() * 1000)}]
+            MESSAGES[tid] = [message(b.get("author", "user"), b["body"], int(time.time() * 1000))]
             blocks = file_view(path, b["seq"], None)["blocks"]
             quote = "\n\n".join(x["text"] for x in blocks[b["start_block"]:b["end_block"] + 1])
             THREADS[tid] = {
@@ -312,7 +316,7 @@ class H(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/threads/(\d+)/messages", p)
         if m:
             tid = int(m.group(1))
-            msg = {"id": nid(), "author": b.get("author", "user"), "body": b["body"], "created_at": int(time.time() * 1000)}
+            msg = message(b.get("author", "user"), b["body"], int(time.time() * 1000))
             MESSAGES[tid].append(msg)
             return self.send(200, msg)
         m = re.fullmatch(r"/api/threads/(\d+)/status", p)

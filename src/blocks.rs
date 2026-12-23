@@ -1,5 +1,5 @@
 use crate::types::Block;
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
 
 fn options() -> Options {
     Options::ENABLE_TABLES
@@ -92,6 +92,66 @@ pub fn render(text: &str) -> String {
     let mut out = String::new();
     pulldown_cmark::html::push_html(&mut out, Parser::new_ext(text, options()));
     out
+}
+
+pub fn render_comment(text: &str) -> String {
+    let events = Parser::new_ext(text, options()).map(|event| match event {
+        Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
+        Event::Start(Tag::HtmlBlock) => Event::Start(Tag::CodeBlock(CodeBlockKind::Indented)),
+        Event::End(TagEnd::HtmlBlock) => Event::End(TagEnd::CodeBlock),
+        Event::SoftBreak => Event::HardBreak,
+        Event::Start(Tag::FootnoteDefinition(name)) => {
+            Event::Start(Tag::FootnoteDefinition(format!("comment-fn-{name}").into()))
+        }
+        Event::FootnoteReference(name) => {
+            Event::FootnoteReference(format!("comment-fn-{name}").into())
+        }
+        Event::Start(Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) => Event::Start(Tag::Link {
+            link_type,
+            dest_url: safe_url(dest_url),
+            title,
+            id,
+        }),
+        Event::Start(Tag::Image {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) => Event::Start(Tag::Image {
+            link_type,
+            dest_url: safe_url(dest_url),
+            title,
+            id,
+        }),
+        other => other,
+    });
+    let mut out = String::new();
+    pulldown_cmark::html::push_html(&mut out, events);
+    out
+}
+
+fn safe_url(url: CowStr) -> CowStr {
+    // Browsers ignore tabs, newlines and leading controls when reading a scheme.
+    let compact: String = url
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    match compact.find([':', '/', '?', '#']) {
+        Some(i) if compact[i..].starts_with(':') => {
+            if matches!(&compact[..i], "http" | "https" | "mailto") {
+                url
+            } else {
+                "#".into()
+            }
+        }
+        _ => url,
+    }
 }
 
 #[cfg(test)]
@@ -233,5 +293,70 @@ mod tests {
         assert_eq!(render("**b**"), "<p><strong>b</strong></p>\n");
         assert!(render("| a |\n|---|\n| 1 |").contains("<table>"));
         assert!(render("~~x~~").contains("<del>x</del>"));
+    }
+
+    #[test]
+    fn comment_renders_markdown() {
+        assert_eq!(render_comment("**b**"), "<p><strong>b</strong></p>\n");
+        assert!(render_comment("```\nlet a;\n```").contains("<pre><code>let a;"));
+        assert!(render_comment("one\ntwo").contains("<br />"));
+    }
+
+    #[test]
+    fn comment_escapes_raw_html() {
+        for body in [
+            "<script>alert(1)</script>",
+            "hi <script>alert(1)</script> there",
+            "a <img src=x onerror=alert(1)>",
+            "> <iframe src=x>",
+        ] {
+            let html = render_comment(body);
+            assert!(html.contains("&lt;"), "{html}");
+            for tag in ["<script", "<img", "<iframe"] {
+                assert!(!html.contains(tag), "{html}");
+            }
+        }
+    }
+
+    #[test]
+    fn comment_neutralizes_unsafe_urls() {
+        for body in [
+            "[x](javascript:alert(1))",
+            "[x](JaVaScRiPt:alert(1))",
+            "[x](<  javascript:alert(1)>)",
+            "[x](java&#9;script:alert(1))",
+            "[x](&#1;javascript:alert(1))",
+            "[x](&#106;avascript:alert(1))",
+            "[x](vbscript:msgbox)",
+            "<javascript:alert(1)>",
+            "[x][r]\n\n[r]: data:text/html,hi",
+        ] {
+            let html = render_comment(body);
+            assert!(html.contains("href=\"#\""), "{body:?} -> {html}");
+        }
+        assert!(render_comment("![x](data:image/png;base64,AA)").contains("src=\"#\""));
+    }
+
+    #[test]
+    fn comment_footnote_ids_are_namespaced() {
+        let html = render_comment("a[^popover]\n\n[^popover]: b");
+        assert!(html.contains("id=\"comment-fn-popover\""), "{html}");
+        assert!(html.contains("href=\"#comment-fn-popover\""), "{html}");
+        assert!(!html.contains("id=\"popover\""), "{html}");
+    }
+
+    #[test]
+    fn comment_keeps_safe_urls() {
+        for url in [
+            "http://a.test/x",
+            "HTTPS://a.test",
+            "mailto:a@a.test",
+            "docs/a.md",
+            "/a?t=1:2",
+            "#sec:1",
+        ] {
+            let html = render_comment(&format!("[x]({url})"));
+            assert!(html.contains(&format!("href=\"{url}\"")), "{html}");
+        }
     }
 }

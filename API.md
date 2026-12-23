@@ -70,10 +70,11 @@ ThreadView:
 |----------|---------|---------|
 | `GET /api/threads[?path=P][&status=S]` | `S` is one of `open`, `resolved`, `outdated`, `awaiting_agent` | `[ThreadView]`, sorted by path then `anchor.start_block` |
 | `POST /api/threads` | `{"path", "seq", "start_block", "end_block", "body", "author"?}` | `ThreadView` |
-| `GET /api/threads/:id` | | `{"thread": ThreadView, "messages": [{"id", "author", "body", "created_at"}], "current_text": null\|"..."}` |
+| `GET /api/threads/:id` | | `{"thread": ThreadView, "messages": [Message], "current_text": null\|"..."}` |
 | `POST /api/threads/:id/messages` | `{"author", "body"}` | Message |
 | `POST /api/threads/:id/status` | `{"status": "open"\|"resolved"}` | `ThreadView` |
 
+- `Message` is `{"id", "author", "body", "html", "created_at"}`. `body` is the markdown source. `html` is the rendered body, safe to insert into a page: raw HTML is escaped, link and image URLs with a scheme other than `http`, `https` or `mailto` become `#`, and single newlines become line breaks. The MCP `get_thread` tool omits `html`.
 - `awaiting_agent` means the thread is open and its last message is from `"user"`.
 - `POST /api/threads`: `seq` is the revision the user was viewing. `author` defaults to `"user"`. The body becomes the first message.
 - `current_text` is the source text of the anchored blocks at `anchor.seq`. It is `null` if the anchor is lost.
@@ -87,7 +88,7 @@ ThreadView:
 {"type": "file_deleted", "path"}
 {"type": "thread_created", "thread": ThreadView}
 {"type": "thread_updated", "thread": ThreadView}
-{"type": "message_created", "thread_id", "path", "message": {"id", "author", "body", "created_at"}}
+{"type": "message_created", "thread_id", "path", "message": Message}
 ```
 
 - After a revision, the anchors of every open thread in the file are remapped.

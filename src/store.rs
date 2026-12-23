@@ -555,6 +555,7 @@ impl Store {
                     id: r.get(0)?,
                     author: r.get(1)?,
                     body: r.get(2)?,
+                    html: blocks::render_comment(&r.get::<_, String>(2)?),
                     created_at: r.get(3)?,
                 })
             })?
@@ -677,6 +678,7 @@ fn insert_message(
         id: conn.last_insert_rowid(),
         author: author.to_string(),
         body: body.to_string(),
+        html: blocks::render_comment(body),
         created_at: now,
     })
 }

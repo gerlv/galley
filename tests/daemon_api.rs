@@ -200,3 +200,45 @@ async fn full_flow() {
         );
     }
 }
+
+#[tokio::test]
+async fn message_bodies_are_rendered_safely() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("doc.md"), "hello\n").unwrap();
+    let (addr, _handle) = galley::server::start(dir.path().to_path_buf(), 0)
+        .await
+        .unwrap();
+    let base = format!("http://{addr}");
+    let client = reqwest::Client::new();
+
+    let thread: Value = client
+        .post(format!("{base}/api/threads"))
+        .json(
+            &json!({"path": "doc.md", "seq": 1, "start_block": 0, "end_block": 0, "body": "**hi**"}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = thread["id"].as_i64().unwrap();
+
+    let posted: Value = client
+        .post(format!("{base}/api/threads/{id}/messages"))
+        .json(&json!({"author": "agent:claude", "body": "<script>alert(1)</script>"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(posted["html"].as_str().unwrap().contains("&lt;script&gt;"));
+
+    let detail = get(&client, &format!("{base}/api/threads/{id}")).await;
+    let first = detail["messages"][0]["html"].as_str().unwrap();
+    assert!(first.contains("<strong>hi</strong>"));
+    let second = detail["messages"][1]["html"].as_str().unwrap();
+    assert!(second.contains("&lt;script&gt;"));
+    assert!(!second.contains("<script>"));
+}
